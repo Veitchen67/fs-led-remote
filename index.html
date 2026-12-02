@@ -11,6 +11,7 @@
   - "Toggle LED mode" writes 0x01 to "Command" = same as pressing the button.
   - Blink speed: slider + number per LED (1..10 Hz), written to "Speeds"
     (2 bytes: LED1 Hz, LED2 Hz); read from the board after connecting.
+  - Bottom: "Firmware build" (read from the board) and "Page build".
   Works in Chrome on Android (secure context needed: HTTPS or localhost).
   Publish with tools/publish_webapp.py (stamps the build time, copies the
   page to the GitHub Pages repo, commits and pushes there).
@@ -56,7 +57,9 @@
     font: 0.8rem/1.4 ui-monospace, Consolas, monospace; color: var(--muted);
     max-height: 9.8em; overflow-y: auto; white-space: pre-wrap; margin: 0;
   }
-  #build { font: 0.8rem ui-monospace, Consolas, monospace; color: var(--muted); }
+  /* pre: keeps the spaces that align the two build lines */
+  .build-lines { font: 0.8rem ui-monospace, Consolas, monospace; color: var(--muted); }
+  .build-lines div { white-space: pre; }
   .speed-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
   .speed-row .led { font-weight: 600; width: 3.2em; }
   .speed-row input[type=range] { flex: 1; accent-color: var(--accent); }
@@ -114,21 +117,26 @@
     <pre id="log"></pre>
   </div>
 
-  <div id="build"></div>
+  <div class="build-lines">
+    <div id="fwBuild">Firmware build: –</div>
+    <div id="build"></div>
+  </div>
 </main>
 
 <script>
   "use strict";
 
   // Time of publishing, written by tools/publish_webapp.py (via stamp_build_time.py)
-  const BUILD_TIMESTAMP = "2026-11-25_16:50:24,675";
-  document.getElementById("build").textContent = "Build: " + BUILD_TIMESTAMP;
+  const BUILD_TIMESTAMP = "2026-12-02_10:35:54,780";
+  document.getElementById("build").textContent = "Page build:     " + BUILD_TIMESTAMP;
 
   const DEVICE_NAME       = "FS-LED";
   const SERVICE_UUID      = "92eafe23-ca6a-47a9-91af-32ab6c041b02"; // "LED Mode"
   const MODE_CHAR_UUID    = "7fbc2e37-250e-4a68-9135-f29e5111e1cb"; // read + notify
   const COMMAND_CHAR_UUID = "b0517eeb-c3e6-41ac-b494-cd405a12f0f7"; // write
   const SPEEDS_CHAR_UUID  = "e50fe171-5767-4750-aa19-479f39a99090"; // LED1 Hz, LED2 Hz
+  const FW_BUILD_CHAR_UUID = "9575608b-292d-4895-b3bc-84e760e54f87"; // read: firmware build time
+  const fwBuildEl = document.getElementById("fwBuild");
   const CMD_TOGGLE        = 0x01;                                   // like the button
   const SPEED_MIN_HZ = 1, SPEED_MAX_HZ = 10;                        // as in the firmware
 
@@ -182,6 +190,21 @@
       speedNums[i].value = hz;
       speedNums[i].classList.remove("invalid");
     });
+  }
+
+  // Build time of the firmware on the board. Stays visible after
+  // disconnecting (shows what was last connected).
+  async function readFirmwareBuild(service) {
+    let fwChar;
+    try {
+      fwChar = await service.getCharacteristic(FW_BUILD_CHAR_UUID);
+    } catch (err) {
+      fwBuildEl.textContent = "Firmware build: (not available, older firmware)";
+      return;
+    }
+    const text = decoder.decode(await gattOp(() => fwChar.readValue()));
+    fwBuildEl.textContent = "Firmware build: " + text;
+    log("Firmware build: " + text);
   }
 
   async function readSpeeds() {
@@ -267,6 +290,7 @@
 
       gattQueue = Promise.resolve();
       log("Mode: " + showMode(await gattOp(() => modeChar.readValue())));
+      await readFirmwareBuild(service);
       await readSpeeds();
       modeChar.addEventListener("characteristicvaluechanged", (e) => {
         log("Notification: " + showMode(e.target.value));
