@@ -11,6 +11,8 @@
   - "Toggle LED mode" writes 0x01 to "Command" = same as pressing the button.
   - Blink speed: slider + number per LED (1..10 Hz), written to "Speeds"
     (2 bytes: LED1 Hz, LED2 Hz); read from the board after connecting.
+  - Distance: "Distance" (uint16 mm, 0xFFFE out of range, 0xFFFF no sensor),
+    read + notifications (every 200 ms); only state changes are logged.
   - Bottom: "Firmware build" (read from the board) and "Page build".
   Works in Chrome on Android (secure context needed: HTTPS or localhost).
   Publish with tools/publish_webapp.py (stamps the build time, copies the
@@ -45,6 +47,8 @@
   #status.ok { color: var(--ok); }
   #status.bad { color: var(--bad); }
   #mode { font-size: 1.4rem; font-weight: 600; min-height: 2em; }
+  #distance { font-size: 1.4rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #distance.special { color: var(--muted); }
   button {
     width: 100%; padding: 14px; font-size: 1rem; font-weight: 600;
     border-radius: 10px; border: 1px solid var(--border);
@@ -90,6 +94,11 @@
 
   <button id="toggleBtn" class="primary big" disabled>Toggle LED mode</button>
 
+  <div class="card">
+    <div class="label">Distance (ultrasonic sensor)</div>
+    <div id="distance">–</div>
+  </div>
+
   <!-- Slider + number per LED. Sent when the slider is released or the
        number is confirmed (Enter / leaving the field). -->
   <div class="card">
@@ -127,7 +136,7 @@
   "use strict";
 
   // Time of publishing, written by tools/publish_webapp.py (via stamp_build_time.py)
-  const BUILD_TIMESTAMP = "2026-12-02_10:35:54,780";
+  const BUILD_TIMESTAMP = "2026-12-07_07:19:13,407";
   document.getElementById("build").textContent = "Page build:     " + BUILD_TIMESTAMP;
 
   const DEVICE_NAME       = "FS-LED";
@@ -136,7 +145,10 @@
   const COMMAND_CHAR_UUID = "b0517eeb-c3e6-41ac-b494-cd405a12f0f7"; // write
   const SPEEDS_CHAR_UUID  = "e50fe171-5767-4750-aa19-479f39a99090"; // LED1 Hz, LED2 Hz
   const FW_BUILD_CHAR_UUID = "9575608b-292d-4895-b3bc-84e760e54f87"; // read: firmware build time
+  const DISTANCE_CHAR_UUID = "880cb257-12c6-4498-89f0-24fa59929706"; // uint16 mm, read + notify
+  const DISTANCE_OUT_OF_RANGE = 0xFFFE, DISTANCE_NO_SENSOR = 0xFFFF;
   const fwBuildEl = document.getElementById("fwBuild");
+  const distanceEl = document.getElementById("distance");
   const CMD_TOGGLE        = 0x01;                                   // like the button
   const SPEED_MIN_HZ = 1, SPEED_MAX_HZ = 10;                        // as in the firmware
 
@@ -181,7 +193,42 @@
       commandChar = null;
       speedsChar = null;
       modeEl.textContent = "–";
+      distanceEl.textContent = "–";
+      distanceEl.className = "";
+      lastDistanceState = null;
     }
+  }
+
+  // Same text as app_distance_format() in the firmware. Logs only changes
+  // between "measuring" and the special values, not every value (5 per second).
+  let lastDistanceState = null;
+  function showDistance(dataView) {
+    const mm = dataView.getUint16(0, true);           // little-endian
+    let text, state;
+    if (mm === DISTANCE_NO_SENSOR)         { text = "no sensor";    state = text; }
+    else if (mm === DISTANCE_OUT_OF_RANGE) { text = "out of range"; state = text; }
+    else { text = `${Math.floor(mm / 10)}.${mm % 10} cm`; state = "ok"; }
+    distanceEl.textContent = text;
+    distanceEl.className = state === "ok" ? "" : "special";
+    if (state !== lastDistanceState) {
+      log("Distance: " + text);
+      lastDistanceState = state;
+    }
+  }
+
+  // Optional: older firmware has no distance sensor
+  async function startDistance(service) {
+    let distChar;
+    try {
+      distChar = await service.getCharacteristic(DISTANCE_CHAR_UUID);
+    } catch (err) {
+      distanceEl.textContent = "(not available, older firmware)";
+      distanceEl.className = "special";
+      return;
+    }
+    showDistance(await gattOp(() => distChar.readValue()));
+    distChar.addEventListener("characteristicvaluechanged", (e) => showDistance(e.target.value));
+    await gattOp(() => distChar.startNotifications());
   }
 
   function showSpeeds(led1, led2) {
@@ -296,6 +343,7 @@
         log("Notification: " + showMode(e.target.value));
       });
       await gattOp(() => modeChar.startNotifications());
+      await startDistance(service);
 
       setStatus("Connected to " + device.name, "ok");
       log("Connected, notifications on");
