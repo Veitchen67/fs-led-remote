@@ -13,6 +13,8 @@
     (2 bytes: LED1 Hz, LED2 Hz); read from the board after connecting.
   - Distance: "Distance" (uint16 mm, 0xFFFE out of range, 0xFFFF no sensor),
     read + notifications (every 200 ms); only state changes are logged.
+  - "Download Android app": fs-led-remote.apk on the same site (tools/publish_app.py),
+    with the App build from app.json.
   - Bottom: "Firmware build" (read from the board) and "Page build".
   Works in Chrome on Android (secure context needed: HTTPS or localhost).
   Publish with tools/publish_webapp.py (stamps the build time, copies the
@@ -74,6 +76,12 @@
   }
   .speed-row input[type=number].invalid { border-color: var(--bad); }
   .speed-row input:disabled { opacity: 0.45; }
+  .button-link {
+    display: block; text-align: center; text-decoration: none; padding: 14px;
+    font-weight: 600; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card); color: var(--accent);
+  }
+  .hint { color: var(--muted); font-size: 0.85rem; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -121,6 +129,16 @@
     </div>
   </div>
 
+  <!-- Android app download (APK on the same Pages site, see tools/publish_app.py).
+       app.json gives the App build shown here. -->
+  <div class="card">
+    <div class="label">Android app</div>
+    <a id="apkLink" class="button-link" href="fs-led-remote.apk" download>Download Android app</a>
+    <div id="apkInfo" class="hint">Android 11 or newer.</div>
+    <div class="hint">Open the downloaded file and allow "Install unknown apps" for
+      Chrome once. A newer download installs over the old app.</div>
+  </div>
+
   <div class="card">
     <div class="label">Log</div>
     <pre id="log"></pre>
@@ -136,8 +154,17 @@
   "use strict";
 
   // Time of publishing, written by tools/publish_webapp.py (via stamp_build_time.py)
-  const BUILD_TIMESTAMP = "2026-12-07_07:19:13,407";
+  const BUILD_TIMESTAMP = "2026-12-07_07:47:33,134";
   document.getElementById("build").textContent = "Page build:     " + BUILD_TIMESTAMP;
+
+  // Build time and size of the downloadable app (written by tools/publish_app.py)
+  fetch("app.json", { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+    .then((info) => {
+      document.getElementById("apkInfo").textContent =
+        `App build ${info.build}, ${info.size_mb} MB, Android 11 or newer.`;
+    })
+    .catch(() => {});   // opened locally / not published yet: keep the plain text
 
   const DEVICE_NAME       = "FS-LED";
   const SERVICE_UUID      = "92eafe23-ca6a-47a9-91af-32ab6c041b02"; // "LED Mode"
